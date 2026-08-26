@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-var reusedRaw []byte
-
 type Decoder struct {
 	reader      *csv.Reader
 	calibration *Calibration
@@ -43,7 +41,7 @@ func (d *Decoder) Decode() (model.Sample, error) {
 	if err != nil {
 		return model.Sample{}, err
 	}
-	reusedRaw = append(reusedRaw[:0], record[1]...); raw := reusedRaw
+	raw := append([]byte(nil), record[1]...)
 	if d.calibration != nil {
 		copper = d.calibration.Apply(copper)
 	}
