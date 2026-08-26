@@ -21,6 +21,22 @@ func NewPool(capacity float64) *Pool {
 func (p *Pool) Acquire(ctx context.Context, weight float64) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	// Watch the context while waiting: cond.Wait() does not return on its own
+	// when the context is cancelled, so without this goroutine the pool would
+	// block a stalled dispatch forever (the "waiting for crane" hang) even
+	// though the caller's context has expired. A dedicated waiter wakes the
+	// cond so the loop re-checks ctx.Err() and returns promptly.
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			p.mu.Lock()
+			p.cond.Broadcast()
+			p.mu.Unlock()
+		case <-done:
+		}
+	}()
+	defer close(done)
 	for p.capacity-p.used < weight {
 		if ctx.Err() != nil {
 			return ctx.Err()
