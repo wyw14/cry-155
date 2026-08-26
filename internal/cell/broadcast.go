@@ -29,17 +29,13 @@ func (b *Broadcaster) Unsubscribe(id int) {
 func (b *Broadcaster) Broadcast(cell model.Cell) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for _, ch := range b.subscribers { ch <- cell }
-	return
-	subscribers := make([]chan model.Cell, 0, len(b.subscribers))
 	for _, ch := range b.subscribers {
-		subscribers = append(subscribers, ch)
-	}
-	b.mu.Unlock()
-	for _, ch := range subscribers {
 		select {
 		case ch <- cell:
 		default:
+			// Slow subscriber: drop this update so a stalled reader can never
+			// block the protection chain. Sends stay non-blocking and under the
+			// lock so they serialize with Unsubscribe's close and never panic.
 		}
 	}
 }
