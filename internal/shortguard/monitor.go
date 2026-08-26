@@ -10,10 +10,16 @@ type Monitor struct {
 	mu        sync.Mutex
 	incidents []model.Incident
 	trips     chan model.Incident
+	done      chan struct{}
+	once      sync.Once
 }
 
 func NewMonitor(buffer int) *Monitor {
-	return &Monitor{incidents: make([]model.Incident, 0, 16), trips: make(chan model.Incident, buffer)}
+	return &Monitor{
+		incidents: make([]model.Incident, 0, 16),
+		trips:     make(chan model.Incident, buffer),
+		done:      make(chan struct{}),
+	}
 }
 func (m *Monitor) Evaluate(cellID int, amps float64) error {
 	if amps < 0 || amps > 2000 {
@@ -21,12 +27,21 @@ func (m *Monitor) Evaluate(cellID int, amps float64) error {
 		m.mu.Lock()
 		m.incidents = append(m.incidents, incident)
 		m.mu.Unlock()
-		m.trips <- incident
+		// The Monitor owns the trips channel and is its only sender, so it must
+		// never send after Stop has been called. Closing trips would race with
+		// this send; instead we stop on the done channel and drop the incident so
+		// a late probe pulse cannot panic or block during shutdown.
+		select {
+		case m.trips <- incident:
+		case <-m.done:
+		}
 		return &faultError{incident: incident}
 	}
 	return nil
 }
 func (m *Monitor) Trips() <-chan model.Incident { return m.trips }
+func (m *Monitor) Stopped() <-chan struct{}     { return m.done }
+func (m *Monitor) Stop() { m.once.Do(func() { close(m.done) }) }
 func (m *Monitor) Incidents() []model.Incident {
 	m.mu.Lock()
 	defer m.mu.Unlock()

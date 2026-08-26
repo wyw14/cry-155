@@ -21,6 +21,8 @@ func (p *Probe) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-p.monitor.Stopped():
+			return
 		case <-ticker.C:
 			_ = p.monitor.Evaluate(p.cellID, value)
 		}

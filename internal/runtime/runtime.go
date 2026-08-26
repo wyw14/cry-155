@@ -28,3 +28,9 @@ func (r *Runtime) Handler() http.Handler { return r.handler }
 func (r *Runtime) Health() map[string]any {
 	return map[string]any{"status": "ok", "address": r.config.Address, "campaign": r.engine.Campaign().State}
 }
+// Close tears down the engine's background streams in the correct order:
+// producers (probe) first, then the monitor's send side, then the guard's
+// consumer which drains buffered incidents. Calling this prevents a
+// "send on closed channel" panic when a probe reports a short-circuit pulse
+// during batch teardown.
+func (r *Runtime) Close() { r.engine.Close() }

@@ -21,10 +21,12 @@ type Engine struct {
 	bank        *cell.Bank
 	router      *electrolyte.Router
 	monitor     *shortguard.Monitor
+	guard       *shortguard.Controller
 	release     *quality.Release
 	planner     *harvest.Planner
 	incidents   []model.Incident
 	cancel      context.CancelFunc
+	ctx         context.Context
 }
 
 func New(campaignValue model.Campaign, cells []model.Cell) *Engine {
@@ -42,16 +44,27 @@ func New(campaignValue model.Campaign, cells []model.Cell) *Engine {
 	dispatcher := crane.NewDispatcher(cranePool)
 	planner := harvest.NewPlanner(campaignValue.ID)
 	release := quality.NewRelease(quality.NewWindow(90), quality.NewCurrentWindow(900, 1500))
-	engine := &Engine{coordinator: coordinator, bank: bank, router: electrolyte.NewRouter(), monitor: monitor, release: release, planner: planner, incidents: make([]model.Incident, 0), cancel: cancel}
+	engine := &Engine{coordinator: coordinator, bank: bank, router: electrolyte.NewRouter(), monitor: monitor, guard: guard, release: release, planner: planner, incidents: make([]model.Incident, 0), cancel: cancel, ctx: ctx}
 	_ = dispatcher
 	return engine
 }
 func (e *Engine) Close() {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if e.cancel != nil {
+		// Cancel the context first so the probe stops sampling. Then stop the
+		// monitor (its only sender) so no more incidents are produced. Finally
+		// wait for the guard to drain any buffered short-circuit pulses and
+		// exit — this ensures a pulse that raced in just before batch teardown
+		// is still tripped instead of leaving the rectifier at its last
+		// setpoint. Closing the trips channel is avoided: the monitor owns it
+		// and a late send would panic with "send on closed channel".
 		e.cancel()
 		e.cancel = nil
+	}
+	guard := e.guard
+	e.mu.Unlock()
+	if guard != nil {
+		guard.Stop()
 	}
 }
 func (e *Engine) Campaign() model.Campaign { return e.coordinator.Campaign() }

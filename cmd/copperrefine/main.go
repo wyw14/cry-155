@@ -28,6 +28,11 @@ func main() {
 	shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdown)
+	// Stop background monitoring streams (probe -> monitor -> guard) before
+	// exiting. Without this, a probe pulse arriving during teardown can send
+	// on a closing channel and panic, leaving the rectifier latched at its
+	// last setpoint until the process is restarted.
+	app.Close()
 	data, _ := json.Marshal(app.Health())
 	log.Printf("copperrefine stopped: %s", data)
 }

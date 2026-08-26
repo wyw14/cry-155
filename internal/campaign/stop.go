@@ -34,10 +34,28 @@ func (g *MonitorGroup) Start(ctx context.Context, handle func(model.Incident)) {
 		defer g.workers.Done()
 		for {
 			select {
-			case incident := <-g.alerts:
+			case incident, ok := <-g.alerts:
+				if !ok {
+					return
+				}
 				handle(incident)
 			case <-g.done:
-				return
+				// Shutdown signalled: drain any incidents already buffered so a
+				// short-circuit pulse racing with batch teardown is still handled,
+				// then exit. The alerts channel is never closed (the group owns it
+				// and is the only sender; closing would race with Publish and
+				// panic), so a non-blocking drain is sufficient.
+				for {
+					select {
+					case incident, ok := <-g.alerts:
+						if !ok {
+							return
+						}
+						handle(incident)
+					default:
+						return
+					}
+				}
 			case <-ctx.Done():
 				return
 			}
