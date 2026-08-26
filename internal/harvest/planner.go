@@ -24,12 +24,27 @@ func (p *Planner) AddCathode(name string) error {
 }
 func (p *Planner) Preview(extra string) model.HarvestPlan {
 	clone := p.active
-	clone.Cathodes = p.active.Cathodes
+	// Copy the cathode slice onto a fresh backing array so the preview can never
+	// reverse-write into the active plan. Rehearsing the next harvest order on
+	// the page (reorders, candidate swaps, extensions) must not mutate the plan
+	// the crane later executes; only Freeze commits a plan.
+	clone.Cathodes = append([]string(nil), p.active.Cathodes...)
 	if extra != "" {
 		clone.Cathodes = append(clone.Cathodes, extra)
 		clone.Weight += 1.25
 	}
 	return clone
 }
-func (p *Planner) Freeze() model.HarvestPlan  { p.active.Frozen = true; return p.active }
-func (p *Planner) Current() model.HarvestPlan { return p.active }
+func (p *Planner) Freeze() model.HarvestPlan {
+	p.active.Frozen = true
+	// Return a plan whose cathode slice is detached from the planner's active
+	// slice so a committed plan stays immutable after handoff.
+	frozen := p.active
+	frozen.Cathodes = append([]string(nil), p.active.Cathodes...)
+	return frozen
+}
+func (p *Planner) Current() model.HarvestPlan {
+	current := p.active
+	current.Cathodes = append([]string(nil), p.active.Cathodes...)
+	return current
+}
